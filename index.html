@@ -1,0 +1,1396 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>全球新年地理大偵探｜即時搶答 × 前五名排行榜（Firebase 連線版）</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <!-- Firebase Realtime Database Compat SDK -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
+    :root { color-scheme: dark; }
+    html, body {
+      font-family: 'Noto Sans TC', 'Microsoft JhengHei', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top right, #1e293b 0%, #0f172a 55%, #090d16 100%);
+      color: #f8fafc;
+      min-height: 100vh;
+    }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.8);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+    .gold-gradient {
+      background: linear-gradient(135deg, #fde047 0%, #f59e0b 55%, #ea580c 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .btn-gold {
+      background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+      color: #0f172a;
+      font-weight: 900;
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+    .btn-gold:hover { filter: brightness(1.08); transform: translateY(-1px); }
+    .btn-gold:active { transform: translateY(0); }
+    .timer-pulse { animation: pulseWarn 0.8s ease-in-out infinite; }
+    @keyframes pulseWarn {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); }
+      50% { box-shadow: 0 0 0 14px rgba(239, 68, 68, 0); }
+    }
+    .pop-in { animation: popIn 0.35s cubic-bezier(0.16, 1, 0.3, 1); }
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.92) translateY(12px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .opt-tile-0 { background: linear-gradient(135deg, #e11d48, #be123c); }
+    .opt-tile-1 { background: linear-gradient(135deg, #2563eb, #1d4ed8); }
+    .opt-tile-2 { background: linear-gradient(135deg, #d97706, #b45309); }
+    .opt-tile-3 { background: linear-gradient(135deg, #059669, #047857); }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.4); }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 999px; }
+  </style>
+</head>
+<body class="overflow-x-hidden">
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed top-4 right-4 z-[60] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Top Navigation Bar -->
+  <header class="glass-panel sticky top-0 z-30 border-b border-slate-700/60 px-3 sm:px-4 py-2 flex items-center justify-between gap-2">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0">
+        <i data-lucide="globe-2" class="w-5 h-5 text-amber-400"></i>
+      </div>
+      <div class="min-w-0">
+        <h1 class="text-sm sm:text-base font-black tracking-wide truncate">
+          <span class="gold-gradient">全球新年地理大偵探</span>
+          <span id="connBadge" class="ml-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-400/35 align-middle">
+            <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+            <span id="connBadgeText">本機模擬模式</span>
+          </span>
+        </h1>
+        <p class="text-[11px] text-slate-400 truncate">即時搶答 × 速度正確率計分（最高 1000 分／題）× 每題 Top 5 累積排行</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="openFirebaseBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600/60 text-xs font-bold flex items-center gap-1.5 text-emerald-300 transition" title="設定 Firebase 即時連線">
+        <i data-lucide="wifi" class="w-3.5 h-3.5"></i>
+        <span class="hidden sm:inline">連線設定</span>
+      </button>
+      <button id="openQrBtn" class="px-2.5 py-1.5 rounded-lg bg-teal-500/20 hover:bg-teal-500/30 border border-teal-400/40 text-teal-200 text-xs font-bold flex items-center gap-1.5 transition" title="投影平板掃描 QR Code">
+        <i data-lucide="qr-code" class="w-3.5 h-3.5"></i>
+        <span class="hidden sm:inline">加入 QR</span>
+      </button>
+      <button id="modeToggleBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600/60 text-xs font-semibold flex items-center gap-1.5 transition" title="切換老師投影機／學生平板視角">
+        <i data-lucide="tablet-smartphone" class="w-3.5 h-3.5 text-sky-400"></i>
+        <span id="modeToggleText" class="hidden md:inline">預覽學生端</span>
+      </button>
+      <button id="muteBtn" class="p-1.5 sm:p-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600/60 text-slate-200 transition" title="音效開關">
+        <i data-lucide="volume-2" class="w-4 h-4" id="muteIcon"></i>
+      </button>
+      <button id="fullscreenBtn" class="p-1.5 sm:p-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600/60 text-slate-200 transition" title="全螢幕投影">
+        <i data-lucide="maximize" class="w-4 h-4"></i>
+      </button>
+      <button id="toggleSidebarBtn" class="px-2 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-amber-200 text-xs font-bold flex items-center gap-1 transition" title="收合/展開右側名單">
+        <i data-lucide="users" class="w-3.5 h-3.5"></i>
+        <span id="onlineCountTop" class="tabular-nums">0</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- =================================================================== -->
+  <!-- TEACHER PROJECTOR VIEW -->
+  <!-- =================================================================== -->
+  <div id="teacherView" class="flex flex-col lg:flex-row min-h-[calc(100vh-57px)]">
+    <!-- Left Main Stage -->
+    <main class="flex-1 p-3 sm:p-4 flex flex-col gap-3 min-w-0">
+      <!-- Progress & Room Bar -->
+      <div class="glass-panel rounded-2xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+        <div id="questionPills" class="flex flex-wrap items-center gap-1"></div>
+        <div class="flex items-center gap-2 ml-auto">
+          <div class="px-2.5 py-1 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold flex items-center gap-1.5">
+            <span class="text-slate-400">房間碼</span>
+            <span id="roomCodeBadge" class="font-mono text-amber-300 tracking-widest">NY2026</span>
+          </div>
+          <div id="answeredCounterBox" class="px-2.5 py-1 rounded-xl bg-teal-950/60 border border-teal-500/40 text-xs font-bold flex items-center gap-1.5">
+            <i data-lucide="send" class="w-3.5 h-3.5 text-teal-400"></i>
+            <span class="text-teal-200">已作答 <span id="answeredCount" class="font-mono text-sm font-black text-white">0</span> / <span id="totalPlayersCount" class="font-mono">0</span></span>
+          </div>
+          <div id="timerBox" class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-900 border border-slate-600/70">
+            <i data-lucide="timer" class="w-4 h-4 text-amber-400"></i>
+            <span id="timerDisplay" class="font-mono text-base font-black text-amber-300 tabular-nums w-7 text-center">30</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main Grid: Video Left + Live Question Right -->
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-3 flex-1 items-start">
+        <!-- Video Column -->
+        <section class="xl:col-span-6 glass-panel rounded-2xl overflow-hidden flex flex-col">
+          <div class="px-3.5 py-2 bg-slate-900/80 border-b border-slate-700/60 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span id="videoRoundTag" class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[11px] font-black shrink-0">影片 1 / 6</span>
+              <span id="videoHeaderStatus" class="text-xs font-bold text-slate-200 truncate">觀察畫面線索（尚未揭曉地點）</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button id="toggleMaskBtn" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600/60 text-[11px] text-slate-200 flex items-center gap-1 transition">
+                <i data-lucide="eye-off" class="w-3 h-3 text-amber-400"></i>
+                <span id="maskLabel">遮罩：關</span>
+              </button>
+              <a id="youtubeLink" href="#" target="_blank" rel="noopener noreferrer" class="px-2 py-1 rounded-lg bg-red-600/20 hover:bg-red-600/35 border border-red-500/40 text-red-200 text-[11px] font-semibold flex items-center gap-1 transition">
+                <i data-lucide="external-link" class="w-3 h-3"></i>
+                <span>原影片</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="relative w-full aspect-video bg-slate-950">
+            <div class="absolute inset-0 flex flex-col items-center justify-center text-slate-500 text-xs gap-1 pointer-events-none select-none">
+              <span>🎬 YouTube 影片線索區</span>
+              <span class="text-[11px] text-slate-600">若內嵌被阻擋，請點右上角「原影片」開啟</span>
+            </div>
+            <iframe id="youtubePlayer" class="relative z-10 w-full h-full" src="" title="新年影片線索" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+            <div id="spoilerMaskTop" class="hidden absolute z-20 top-0 left-0 right-0 h-[18%] bg-slate-950/95 flex items-center justify-center border-b border-amber-500/30 pointer-events-none">
+              <span class="text-xs font-bold text-amber-300 tracking-widest">🔍 防爆雷遮罩開啟中</span>
+            </div>
+            <div id="spoilerMaskBottom" class="hidden absolute z-20 bottom-0 left-0 right-0 h-[16%] bg-slate-950/95 flex items-center justify-center border-t border-amber-500/30 pointer-events-none">
+              <span class="text-[11px] text-slate-400">觀察：服裝厚薄、日照、物產與倒數時間</span>
+            </div>
+          </div>
+
+          <div class="p-3 bg-slate-900/50 border-t border-slate-700/60">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="text-[11px] font-bold text-slate-300">偵探線索卡（點擊逐條揭曉）</span>
+              <span id="timestampHint" class="text-[11px] text-slate-400"></span>
+            </div>
+            <div id="cluesContainer" class="grid grid-cols-1 sm:grid-cols-3 gap-1.5"></div>
+          </div>
+        </section>
+
+        <!-- Live Question & Control Column -->
+        <section class="xl:col-span-6 flex flex-col gap-3">
+          <div class="glass-panel rounded-2xl p-4 flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <span id="qNumberBadge" class="px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-xs font-black">第 1 / 12 題</span>
+                <span id="qTypeBadge" class="px-2.5 py-0.5 rounded-full bg-teal-500/20 border border-teal-400/40 text-teal-200 text-xs font-bold">地點猜謎</span>
+              </div>
+              <span id="phaseBadge" class="px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-600 text-slate-300 text-xs font-bold">準備中（觀看影片）</span>
+            </div>
+
+            <h2 id="activeQuestionText" class="text-lg sm:text-xl font-black text-white leading-snug min-h-[3.2rem]"></h2>
+
+            <!-- 4 Options (with live bar distribution after reveal) -->
+            <div id="teacherOptionsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+
+            <!-- Primary Phase Action Buttons -->
+            <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-700/60">
+              <button id="phaseActionBtn" class="flex-1 btn-gold py-2.5 px-4 rounded-xl text-sm flex items-center justify-center gap-2 shadow-lg">
+                <i data-lucide="play" class="w-4 h-4"></i>
+                <span id="phaseActionLabel">開放學生平板搶答</span>
+              </button>
+              <button id="simulateBuzzBtn" class="px-3 py-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 text-xs font-bold flex items-center gap-1.5 transition" title="在沒連 Firebase 或課前測試時，模擬 12 位學生搶答">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                <span>模擬搶答</span>
+              </button>
+              <button id="showTop5Btn" class="px-3 py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-amber-200 text-xs font-bold flex items-center gap-1.5 transition">
+                <i data-lucide="trophy" class="w-3.5 h-3.5"></i>
+                <span>前五名</span>
+              </button>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 text-xs">
+              <button id="prevQBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600/60 text-slate-300 flex items-center gap-1">
+                <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i> 上一題
+              </button>
+              <span class="text-[11px] text-slate-400">計分：答對 500 分＋速度獎勵最高 500 分（越快越高）</span>
+              <button id="nextQBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600/60 text-slate-200 flex items-center gap-1 font-bold">
+                下一題 <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Geography Explanation Reveal Box -->
+          <div id="geoExplainCard" class="hidden glass-panel rounded-2xl p-4 border border-emerald-400/40 bg-emerald-950/25 pop-in">
+            <div class="flex items-start justify-between gap-2 mb-2">
+              <div>
+                <p class="text-[11px] font-bold text-emerald-300 uppercase tracking-wider">地理重點解析</p>
+                <h3 id="expCountry" class="text-lg font-black text-white"></h3>
+              </div>
+              <span id="expFlag" class="text-3xl"></span>
+            </div>
+            <div class="flex flex-wrap gap-1.5 mb-2 text-[11px]">
+              <span id="expTz" class="px-2 py-0.5 rounded-lg bg-slate-900/75 text-amber-300 font-bold border border-slate-700"></span>
+              <span id="expCoords" class="px-2 py-0.5 rounded-lg bg-slate-900/75 text-teal-300 font-bold border border-slate-700"></span>
+              <span id="expSeason" class="px-2 py-0.5 rounded-lg bg-slate-900/75 text-sky-300 font-bold border border-slate-700"></span>
+            </div>
+            <p id="expBody" class="text-xs sm:text-sm text-slate-200 leading-relaxed"></p>
+            <p class="text-[11px] text-amber-200/90 mt-2 flex items-start gap-1.5">
+              <i data-lucide="lightbulb" class="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400"></i>
+              <span id="expTip"></span>
+            </p>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Collapsible Right Sidebar: All Players & Controls -->
+    <aside id="sidebar" class="w-full lg:w-72 xl:w-80 glass-panel border-t lg:border-t-0 lg:border-l border-slate-700/60 p-3.5 flex flex-col gap-2.5 shrink-0">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-black text-white flex items-center gap-1.5">
+          <i data-lucide="trophy" class="w-4 h-4 text-amber-400"></i>
+          即時累積總榜
+        </h2>
+        <span id="sidebarPlayerCount" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-bold">0 人</span>
+      </div>
+
+      <div class="grid grid-cols-2 gap-1.5">
+        <button id="exportCsvBtn" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600/60 text-[11px] font-bold text-sky-200 flex items-center justify-center gap-1">
+          <i data-lucide="download" class="w-3 h-3"></i> 匯出成績
+        </button>
+        <button id="resetGameBtn" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-red-900/50 border border-slate-600/60 text-[11px] font-bold text-slate-300 hover:text-red-200 flex items-center justify-center gap-1">
+          <i data-lucide="rotate-ccw" class="w-3 h-3"></i> 重開新局
+        </button>
+      </div>
+
+      <div id="sidebarLeaderboard" class="flex-1 overflow-y-auto space-y-1 max-h-[45vh] lg:max-h-[calc(100vh-195px)] pr-0.5"></div>
+    </aside>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- STUDENT TABLET VIEW (REAL-TIME BUZZER) -->
+  <!-- =================================================================== -->
+  <div id="studentView" class="hidden max-w-xl mx-auto p-4 min-h-[calc(100vh-57px)] flex flex-col justify-center">
+    <!-- Join Screen -->
+    <div id="stJoinCard" class="glass-panel rounded-3xl p-6 sm:p-8 text-center space-y-5">
+      <div class="w-16 h-16 mx-auto rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center">
+        <i data-lucide="zap" class="w-8 h-8 text-amber-400"></i>
+      </div>
+      <div>
+        <h2 class="text-2xl font-black gold-gradient">加入即時搶答</h2>
+        <p class="text-xs sm:text-sm text-slate-300 mt-1">房間代碼：<span id="stJoinRoomLabel" class="font-mono font-black text-amber-300">NY2026</span></p>
+      </div>
+      <div class="max-w-xs mx-auto space-y-3">
+        <input id="stNameInput" type="text" maxlength="16" placeholder="輸入座號＋姓名（例：05 林小華）" class="w-full px-4 py-3 rounded-xl bg-slate-900 border border-slate-600 text-center text-base font-bold text-white placeholder-slate-500 focus:outline-none focus:border-amber-400" />
+        <button id="stJoinBtn" class="w-full btn-gold py-3 rounded-xl text-base shadow-lg">進入遊戲</button>
+      </div>
+      <p id="stConnNote" class="text-[11px] text-slate-400"></p>
+    </div>
+
+    <!-- Waiting / Answering / Feedback Screen -->
+    <div id="stPlayCard" class="hidden glass-panel rounded-3xl p-5 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-700/60 pb-3">
+        <div class="min-w-0">
+          <p id="stPlayerBadge" class="text-xs font-bold text-teal-300 truncate"></p>
+          <h3 id="stRoundHeader" class="text-base font-black text-white"></h3>
+        </div>
+        <div class="text-right shrink-0">
+          <div class="text-[10px] text-slate-400">我的累積積分</div>
+          <div id="stTotalScore" class="text-xl font-black text-amber-300 tabular-nums leading-tight">0</div>
+        </div>
+      </div>
+
+      <!-- Waiting for Teacher -->
+      <div id="stWaitingPane" class="py-12 text-center space-y-3">
+        <div class="text-4xl animate-bounce">👀</div>
+        <h3 class="text-lg font-black text-white">請看大螢幕影片線索！</h3>
+        <p class="text-xs text-slate-400">老師按下「開放搶答」後，這裡會立刻出現作答按鈕</p>
+      </div>
+
+      <!-- Live 4-Choice Buzzer Buttons -->
+      <div id="stAnswerPane" class="hidden space-y-3">
+        <p id="stQuestionText" class="text-sm sm:text-base font-bold text-white leading-snug"></p>
+        <div id="stOptionsGrid" class="grid grid-cols-1 gap-2.5"></div>
+      </div>
+
+      <!-- Submitted Waiting for Reveal -->
+      <div id="stSubmittedPane" class="hidden py-10 text-center space-y-2">
+        <div class="text-4xl">⏱️</div>
+        <h3 class="text-lg font-black text-teal-300">已送出答案！</h3>
+        <p id="stSubmittedDetail" class="text-xs text-slate-300"></p>
+        <p class="text-[11px] text-slate-400">等待老師揭曉解答與前五名排行榜…</p>
+      </div>
+
+      <!-- Round Feedback -->
+      <div id="stFeedbackPane" class="hidden py-6 text-center space-y-2.5 rounded-2xl border p-4">
+        <div id="stFbEmoji" class="text-5xl"></div>
+        <h3 id="stFbTitle" class="text-xl font-black"></h3>
+        <p id="stFbPoints" class="text-base font-black text-amber-300"></p>
+        <p id="stFbRank" class="text-xs text-slate-200"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- TOP 5 PODIUM & CUMULATIVE LEADERBOARD OVERLAY (PROJECTOR) -->
+  <!-- =================================================================== -->
+  <div id="top5Overlay" class="hidden fixed inset-0 z-40 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="glass-panel rounded-3xl max-w-2xl w-full p-6 sm:p-8 border border-amber-400/45 shadow-2xl pop-in space-y-5">
+      <div class="text-center space-y-1">
+        <p id="top5Subtitle" class="text-xs font-bold text-teal-300 tracking-widest uppercase">第 1 題後・累積積分</p>
+        <h2 class="text-2xl sm:text-3xl font-black gold-gradient">🏆 目前前五名排行榜</h2>
+      </div>
+
+      <div id="top5Rows" class="space-y-2.5"></div>
+
+      <div class="flex flex-wrap items-center justify-center gap-3 pt-2">
+        <button id="closeTop5Btn" class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs sm:text-sm font-bold text-slate-200">返回畫面</button>
+        <button id="top5NextQBtn" class="btn-gold px-7 py-2.5 rounded-xl text-sm flex items-center gap-2 shadow-lg">
+          <span>前往下一題</span>
+          <i data-lucide="arrow-right" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- QR CODE MODAL -->
+  <!-- =================================================================== -->
+  <div id="qrModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-panel rounded-3xl max-w-md w-full p-6 space-y-4 border border-teal-400/40">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-black text-white flex items-center gap-2">
+          <i data-lucide="qr-code" class="w-5 h-5 text-teal-400"></i>
+          學生平板掃碼加入
+        </h3>
+        <button data-close="qrModal" class="p-1.5 rounded-lg hover:bg-slate-700 text-slate-300"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+
+      <div class="text-center">
+        <p class="text-xs text-slate-400">房間代碼</p>
+        <p id="qrRoomCodeDisplay" class="text-3xl font-mono font-black tracking-widest text-amber-300">NY2026</p>
+      </div>
+
+      <div class="bg-white rounded-2xl p-4 flex flex-col items-center justify-center gap-2">
+        <img id="qrImg" src="" alt="QR Code" class="w-56 h-56 object-contain hidden" />
+        <div id="qrLocalTip" class="text-center text-xs text-slate-700 px-3 space-y-1.5">
+          <p class="font-bold text-slate-900">請貼上你的公開網頁網址（如 GitHub Pages）</p>
+          <p>學生掃描後會自動進入「平板搶答模式」並連入本房間！</p>
+        </div>
+        <p id="qrUrlCaption" class="text-[10px] text-slate-500 font-mono break-all text-center"></p>
+      </div>
+
+      <div class="flex gap-2">
+        <input id="qrBaseUrlInput" type="url" placeholder="https://你的帳號.github.io/newyear.html" class="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-600 text-xs text-white focus:outline-none focus:border-teal-400" />
+        <button id="saveQrUrlBtn" class="px-3 py-2 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-black text-xs shrink-0">產生 QR</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- FIREBASE SETUP MODAL -->
+  <!-- =================================================================== -->
+  <div id="firebaseModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-panel rounded-3xl max-w-xl w-full p-6 space-y-4 border border-emerald-400/40 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-black text-white flex items-center gap-2">
+          <i data-lucide="wifi" class="w-5 h-5 text-emerald-400"></i>
+          Firebase 即時連線設定（免伺服器・29 人免費）
+        </h3>
+        <button data-close="firebaseModal" class="p-1.5 rounded-lg hover:bg-slate-700 text-slate-300"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+
+      <div class="text-xs text-slate-300 space-y-1.5 bg-slate-900/70 p-3.5 rounded-xl border border-slate-700 leading-relaxed">
+        <p class="font-bold text-amber-300">5 分鐘快速設定步驟：</p>
+        <ol class="list-decimal list-inside space-y-1">
+          <li>開啟 Firebase Console → 建立免費專案 → 左側新增 <strong>Realtime Database</strong>（選「測試模式」開始）。</li>
+          <li>專案設定 → 新增「網頁應用程式」→ 複製 <code class="text-emerald-300">firebaseConfig</code> 物件貼到下方。</li>
+          <li>（推薦）正式上課前把同一段 config 貼進本 HTML 檔案最頂端的 <code class="text-emerald-300">EMBEDDED_FIREBASE_CONFIG</code>，再放上 GitHub Pages，學生平板掃碼就會自動連線！</li>
+        </ol>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-xs font-bold text-slate-300 mb-1">房間代碼（可自訂）</label>
+          <input id="fbRoomInput" type="text" maxlength="10" value="NY2026" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-600 text-sm font-mono font-bold text-amber-300 uppercase focus:outline-none focus:border-emerald-400" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-300 mb-1">每題搶答倒數秒數</label>
+          <select id="fbTimerSelect" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-600 text-sm font-bold text-white focus:outline-none focus:border-emerald-400">
+            <option value="20">20 秒（超刺激快節奏）</option>
+            <option value="30" selected>30 秒（標準推薦）</option>
+            <option value="45">45 秒（適合推論題）</option>
+            <option value="60">60 秒（寬裕思考）</option>
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs font-bold text-slate-300 mb-1">貼上 firebaseConfig（JSON 格式）：</label>
+        <textarea id="fbConfigInput" rows="6" placeholder='{&#10;  "apiKey": "AIza...",&#10;  "authDomain": "xxx.firebaseapp.com",&#10;  "databaseURL": "https://xxx-default-rtdb.asia-southeast1.firebasedatabase.app",&#10;  "projectId": "xxx"&#10;}' class="w-full p-3 rounded-xl bg-slate-900 border border-slate-600 text-xs font-mono text-emerald-200 focus:outline-none focus:border-emerald-400"></textarea>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <button id="fbClearBtn" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-red-900/50 border border-slate-600 text-xs font-bold text-slate-300">斷線回本機模擬</button>
+        <button id="fbConnectBtn" class="btn-gold px-5 py-2 rounded-xl text-xs">儲存並立即連線</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // ★ 老師正式上課時，可將 Firebase 的 firebaseConfig 貼在下面這個變數裡 ★
+    // （把 null 改成 { apiKey: "...", databaseURL: "...", ... } 後上傳 GitHub Pages，
+    //   29 台學生平板掃碼就會免設定自動連線！）
+    // =========================================================================
+    const EMBEDDED_FIREBASE_CONFIG = {
+      apiKey: "AIzaSyA5BZO0tdT86ABjBHsaKP2wq5u8ndkgPaE",
+      authDomain: "geonewyearteachingplan.firebaseapp.com",
+      databaseURL: "https://geonewyearteachingplan-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "geonewyearteachingplan",
+      storageBucket: "geonewyearteachingplan.firebasestorage.app",
+      messagingSenderId: "662836179209",
+      appId: "1:662836179209:web:ecf79cddde6f0292b723d8",
+      measurementId: "G-BDN9H5WP43"
+    };
+
+    // =========================================================================
+    // 1. 6 支已驗證 YouTube 影片 × 每支 2 題 = 12 道即時搶答題
+    // =========================================================================
+    const VIDEOS = [
+      {
+        id: 1, short: '最早跨年', flag: '🇰🇮',
+        country: '吉里巴斯・聖誕島（Kiritimati）',
+        videoId: 'EjTE5nQ3yOA',
+        videoUrl: 'https://www.youtube.com/watch?v=EjTE5nQ3yOA',
+        timestampHint: '建議播放 0:00–0:34',
+        timezone: 'UTC+14（快台灣 6h）',
+        coords: '1.87°N, 157.40°W',
+        season: '熱帶海洋性・全年高溫',
+        clues: ['赤道附近的太平洋珊瑚礁島嶼', '台灣 12/31 傍晚 6 點這裡就在跨年', '1995 年政府將國際換日線向東挪移'],
+        explanation: '吉里巴斯的聖誕島為了避免國土被國際換日線切兩半，1995 年將換日線東移，採用全球最早的 UTC+14 時區，台灣 12/31 18:00 這裡就已踏入新年！',
+        capTip: '會考重點：國際換日線會為了避開國家與島嶼而彎曲，並非沿 180° 筆直繪製。'
+      },
+      {
+        id: 2, short: '南半球煙火', flag: '🇦🇺',
+        country: '澳洲・雪梨（Sydney）',
+        videoId: '59APC56aml4',
+        videoUrl: 'https://www.youtube.com/watch?v=59APC56aml4',
+        timestampHint: '建議播放 0:00–0:45',
+        timezone: 'UTC+11（夏令快 3h）',
+        coords: '33.86°S, 151.21°E',
+        season: '南半球盛夏・晴朗溫暖',
+        clues: ['現場觀眾穿短袖在海港野餐等煙火', '台灣晚上 9 點這裡就已施放午夜主煙火', '地標為鋼拱大橋與貝殼造型建築'],
+        explanation: '12 月底太陽直射南回歸線附近，南半球正值盛夏。雪梨原本在 UTC+10，加上夏季日光節約時間撥快 1 小時變成 UTC+11，比台灣快 3 小時。',
+        capTip: '會考重點：南北半球季節相反＋日光節約時間會讓時差多 1 小時。'
+      },
+      {
+        id: 3, short: '海灘跳七浪', flag: '🇧🇷',
+        country: '巴西・里約熱內盧（Rio de Janeiro）',
+        videoId: '63CIig6tQUc',
+        videoUrl: 'https://www.youtube.com/watch?v=63CIig6tQUc',
+        timestampHint: '建議播放 0:00–0:36',
+        timezone: 'UTC-3（慢台灣 11h）',
+        coords: '22.97°S, 43.18°W',
+        season: '南半球盛夏・熱帶濕暖',
+        clues: ['超過兩百萬人聚集在月牙形海灘跨年', '習慣穿白衣並踏入海水中跳過 7 道浪', '台灣 1/1 早上 11 點這裡才倒數跨年'],
+        explanation: '台灣 UTC+8，比里約晚 11 小時即是 8 − 11 = −3（UTC-3）。當地 12 月底炎熱，融合非裔與海洋文化形成穿白衣跳七浪的獨特習俗。',
+        capTip: '會考重點：時區計算（東加西減）與中南美洲多元融合文化。'
+      },
+      {
+        id: 4, short: '12 顆葡萄', flag: '🇪🇸',
+        country: '西班牙・馬德里太陽門廣場',
+        videoId: 'pdXETFErRug',
+        videoUrl: 'https://www.youtube.com/watch?v=pdXETFErRug',
+        timestampHint: '建議播放 0:00–0:45',
+        timezone: 'UTC+1（慢台灣 7h）',
+        coords: '40.42°N, 3.70°W',
+        season: '北半球冬季・溫帶氣候',
+        clues: ['跟著 12 聲鐘響每響吃一顆水果', '該水果在「夏乾冬雨」沿岸盛產', '台灣早上 7 點這裡才敲響午夜鐘聲'],
+        explanation: '西班牙屬溫帶地中海型氣候（夏乾冬雨），夏季日照充足利於葡萄累積糖分。1909 年因葡萄豐收促銷而演變成跨年吃 12 顆葡萄的傳統。',
+        capTip: '會考超高頻：南歐地中海型氣候「夏乾冬雨」與葡萄、橄欖農業的連結。'
+      },
+      {
+        id: 5, short: '4 月潑水節', flag: '🇹🇭',
+        country: '泰國・曼谷宋干節（Songkran）',
+        videoId: 'eJFaSRtWPBw',
+        videoUrl: 'https://www.youtube.com/watch?v=eJFaSRtWPBw',
+        timestampHint: '建議播放 0:00–0:50',
+        timezone: 'UTC+7（慢台灣 1h）',
+        coords: '13.76°N, 100.50°E',
+        season: '熱帶季風・4 月最熱季',
+        clues: ['不在 12/31 而在每年 4 月中旬舉行', '人們穿夏裝拿水槍水桶互相潑灑', '2023 年底列入聯合國非物質文化遺產'],
+        explanation: '泰國屬熱帶季風氣候，4 月處於乾季末期、西南季風雲雨抵達之前，是全年最酷熱的時期。潑水除了佛教淨化寓意，也極具消暑與祈雨功能。',
+        capTip: '會考超高頻：東南亞熱帶季風氣候「雨季來臨前（4–5 月）氣溫最高」。'
+      },
+      {
+        id: 6, short: '甩火球迎新', flag: '🏴󠁧󠁢󠁳󠁣󠁴󠁿',
+        country: '英國・蘇格蘭史東哈文（Stonehaven）',
+        videoId: 'xm5cqvnZ2eE',
+        videoUrl: 'https://www.youtube.com/watch?v=xm5cqvnZ2eE',
+        timestampHint: '建議播放 0:15–1:05',
+        timezone: 'UTC+0（慢台灣 8h）',
+        coords: '56.96°N, 2.21°W',
+        season: '高緯度隆冬・晝極短夜極長',
+        clues: ['居民揮舞燃燒中的巨大鐵籠火球', '緯度將近 57°N，冬天下午 3 點天黑', '位於 0° 本初經線通過的國家'],
+        explanation: '蘇格蘭高緯度冬季漫長且日照極短，因此以火球儀式驅邪祈光明；但受「西風」與「北大西洋暖流」調節，港口冬季不致如加拿大東岸冰封。',
+        capTip: '會考超高頻：西歐高緯度卻氣候溫和的主因＝西風＋北大西洋暖流。'
+      }
+    ];
+
+    // Flatten into 12 sequential real-time buzz questions
+    const QUESTIONS = [
+      { videoIdx: 0, type: '地點猜謎', prompt: '這座全球「第一個跨年」的珊瑚礁島嶼位於哪個國家？', options: ['紐西蘭', '吉里巴斯', '澳洲', '斐濟'], answerIndex: 1 },
+      { videoIdx: 0, type: '地理推論', prompt: '它幾乎在夏威夷正南方，為何卻比夏威夷早整整一天進入新年？', options: ['緯度低自轉線速度快', '刻意將國際換日線東移採 UTC+14', '位於 0° 本初經線正上方', '赤道洋流使日出時間提早'], answerIndex: 1 },
+      { videoIdx: 1, type: '地點猜謎', prompt: '這座比台灣早 3 小時迎接新年的南半球海港城市是？', options: ['英國倫敦', '澳洲雪梨', '紐西蘭奧克蘭', '新加坡'], answerIndex: 1 },
+      { videoIdx: 1, type: '地理推論', prompt: '12/31 當晚雪梨的季節與日光節約時間敘述何者正確？', options: ['冬季，與台灣差 2 小時', '盛夏，夏令時間撥快變快 3 小時', '秋季，氣溫約 10°C 晝短夜長', '位於赤道，全年晝夜等長'], answerIndex: 1 },
+      { videoIdx: 2, type: '地點猜謎', prompt: '超過兩百萬人穿白衣、在海灘跳七道浪跨年的國家是？', options: ['西班牙', '泰國', '巴西', '南非'], answerIndex: 2 },
+      { videoIdx: 2, type: '地理推論', prompt: '台灣 1/1 早上 11 點里約剛好跨年，里約應位於哪個時區？', options: ['UTC+11', 'UTC-3', 'UTC-10', 'UTC+1'], answerIndex: 1 },
+      { videoIdx: 3, type: '地點猜謎', prompt: '跟著午夜 12 聲鐘響吃下「12 顆葡萄」是哪國的習俗？', options: ['英國', '德國', '西班牙', '挪威'], answerIndex: 2 },
+      { videoIdx: 3, type: '地理推論', prompt: '西班牙盛產葡萄並發展出此傳統，最主要受哪種氣候影響？', options: ['夏雨冬乾，利於水稻種植', '夏乾冬雨的地中海型氣候', '全年高溫多雨適合可可', '終年嚴寒發展溫室農業'], answerIndex: 1 },
+      { videoIdx: 4, type: '地點猜謎', prompt: '每年 4 月中旬以大型潑水節慶祝新年的國家是？', options: ['印尼', '泰國', '菲律賓', '馬來西亞'], answerIndex: 1 },
+      { videoIdx: 4, type: '地理推論', prompt: '泰國選在「4 月」舉辦潑水節，與熱帶季風氣候哪項特徵最有關？', options: ['4 月全年氣溫最低', '乾季末、雨季前為全年最熱月', '4 月寒流南下需用溫水', '全年只有 4 月會下雨'], answerIndex: 1 },
+      { videoIdx: 5, type: '地點猜謎', prompt: '跨年揮舞鐵籠火球的「火球節」舉辦於哪個地區？', options: ['英國蘇格蘭', '澳洲雪梨', '巴西里約', '美國佛羅里達'], answerIndex: 0 },
+      { videoIdx: 5, type: '地理推論', prompt: '當地緯度高達 57°N 冬季卻不致冰封港口，主因受到哪條洋流調節？', options: ['親潮（寒流）', '北大西洋暖流', '秘魯涼流', '黑潮暖流'], answerIndex: 1 }
+    ];
+
+    // =========================================================================
+    // 2. GLOBAL STATE & FIREBASE INTEGRATION
+    // =========================================================================
+    const LS_KEY = 'newyear_live_v2';
+    let fbApp = null;
+    let fbDb = null;
+    let fbRoomRef = null;
+    let isLive = false;
+    let timerInterval = null;
+    let audioCtx = null;
+
+    let appState = {
+      mode: 'teacher',       // 'teacher' | 'student'
+      roomCode: 'NY2026',
+      qrBaseUrl: '',
+      timerPreset: 30,
+      muted: false,
+      spoilerMask: false,
+      sidebarOpen: true,
+      fbConfig: null,
+
+      // Synchronized room state
+      qIndex: 0,
+      phase: 'video',        // 'video' | 'answering' | 'reveal'
+      questionStartTs: 0,
+      revealedClues: {},     // { videoId: count }
+      players: {},           // { playerId: { name, totalScore, lastDelta, lastCorrect } }
+      answers: {}            // { qIndex: { playerId: { pick, correct, points, elapsedMs } } }
+    };
+
+    let timerRemaining = 30;
+    let stLocal = {
+      playerId: '',
+      name: '',
+      lastSubmittedQ: -1
+    };
+
+    function loadLocal() {
+      try {
+        const raw = localStorage.getItem(LS_KEY);
+        if (raw) {
+          const d = JSON.parse(raw);
+          if (d.roomCode) appState.roomCode = d.roomCode;
+          if (d.qrBaseUrl) appState.qrBaseUrl = d.qrBaseUrl;
+          if (d.timerPreset) appState.timerPreset = d.timerPreset;
+          if (typeof d.muted === 'boolean') appState.muted = d.muted;
+          if (d.fbConfig) appState.fbConfig = d.fbConfig;
+        }
+      } catch (e) {}
+
+      if (!appState.fbConfig && EMBEDDED_FIREBASE_CONFIG) {
+        appState.fbConfig = EMBEDDED_FIREBASE_CONFIG;
+      }
+
+      try {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('room')) appState.roomCode = params.get('room').toUpperCase();
+        if (params.get('mode') === 'student') appState.mode = 'student';
+      } catch (e) {}
+
+      timerRemaining = appState.timerPreset;
+    }
+
+    function saveLocal() {
+      try {
+        localStorage.setItem(LS_KEY, JSON.stringify({
+          roomCode: appState.roomCode,
+          qrBaseUrl: appState.qrBaseUrl,
+          timerPreset: appState.timerPreset,
+          muted: appState.muted,
+          fbConfig: appState.fbConfig
+        }));
+      } catch (e) {}
+    }
+
+    function connectFirebase(config) {
+      if (!config || !config.databaseURL || typeof firebase === 'undefined') {
+        isLive = false;
+        updateConnBadge();
+        return false;
+      }
+      try {
+        if (fbApp) { fbApp.delete().catch(() => {}); fbApp = null; }
+        fbApp = firebase.initializeApp(config, 'ny_quiz_' + Date.now());
+        fbDb = fbApp.database();
+        fbRoomRef = fbDb.ref(`rooms/${appState.roomCode}`);
+        isLive = true;
+        updateConnBadge();
+        subscribeRoom();
+        return true;
+      } catch (e) {
+        console.error(e);
+        isLive = false;
+        updateConnBadge();
+        showToast('Firebase 連線失敗，請檢查設定 JSON', 'warning');
+        return false;
+      }
+    }
+
+    function subscribeRoom() {
+      if (!fbRoomRef) return;
+      fbRoomRef.child('game').on('value', (snap) => {
+        const g = snap.val();
+        if (!g) return;
+        appState.qIndex = typeof g.qIndex === 'number' ? g.qIndex : 0;
+        appState.phase = g.phase || 'video';
+        appState.questionStartTs = g.questionStartTs || 0;
+        if (g.timerPreset) appState.timerPreset = g.timerPreset;
+        if (appState.mode === 'student') renderStudentView();
+        else renderTeacherView();
+      });
+      fbRoomRef.child('players').on('value', (snap) => {
+        appState.players = snap.val() || {};
+        if (appState.mode === 'teacher') renderTeacherSidebarAndCounters();
+        else renderStudentView();
+      });
+      fbRoomRef.child('answers').on('value', (snap) => {
+        appState.answers = snap.val() || {};
+        if (appState.mode === 'teacher') {
+          renderTeacherSidebarAndCounters();
+          if (appState.phase === 'reveal') renderTeacherView();
+        } else {
+          renderStudentView();
+        }
+      });
+    }
+
+    function pushGameState() {
+      if (!isLive || !fbRoomRef) return;
+      fbRoomRef.child('game').set({
+        qIndex: appState.qIndex,
+        phase: appState.phase,
+        questionStartTs: appState.questionStartTs,
+        timerPreset: appState.timerPreset
+      }).catch(() => {});
+    }
+
+    function updateConnBadge() {
+      const badge = document.getElementById('connBadge');
+      const txt = document.getElementById('connBadgeText');
+      if (isLive) {
+        badge.className = 'ml-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 align-middle';
+        badge.querySelector('span').className = 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse';
+        txt.textContent = `即時連線中 (${appState.roomCode})`;
+      } else {
+        badge.className = 'ml-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-400/35 align-middle';
+        badge.querySelector('span').className = 'w-1.5 h-1.5 rounded-full bg-amber-400';
+        txt.textContent = '本機模擬模式';
+      }
+    }
+
+    // =========================================================================
+    // 3. SOUND EFFECTS & TOASTS
+    // =========================================================================
+    function ensureAudio() {
+      if (appState.muted) return null;
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        audioCtx = new Ctx();
+      }
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return audioCtx;
+    }
+    function playTone(freq, dur = 0.14, type = 'sine', gainVal = 0.11) {
+      const ctx = ensureAudio(); if (!ctx) return;
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type; o.frequency.setValueAtTime(freq, ctx.currentTime);
+      g.gain.setValueAtTime(gainVal, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(); o.stop(ctx.currentTime + dur);
+    }
+    function sfxClick() { playTone(560, 0.06, 'triangle', 0.08); }
+    function sfxStart() { [440, 554, 659].forEach((f, i) => setTimeout(() => playTone(f, 0.12, 'triangle', 0.1), i * 70)); }
+    function sfxTick() { playTone(900, 0.04, 'sine', 0.06); }
+    function sfxReveal() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => playTone(f, 0.22, 'triangle', 0.11), i * 85)); }
+    function sfxTimeUp() { playTone(380, 0.22, 'sawtooth', 0.1); setTimeout(() => playTone(260, 0.35, 'sawtooth', 0.11), 200); }
+
+    function showToast(msg, variant = 'info') {
+      const colors = {
+        info: 'bg-slate-800 border-slate-500 text-slate-100',
+        success: 'bg-emerald-900/90 border-emerald-400 text-emerald-100',
+        warning: 'bg-amber-900/90 border-amber-400 text-amber-100'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-2 rounded-xl border text-xs sm:text-sm font-bold shadow-xl transition-all duration-300 ${colors[variant] || colors.info}`;
+      el.textContent = msg;
+      document.getElementById('toastContainer').appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 2500);
+    }
+
+    // =========================================================================
+    // 4. SCORING FORMULA: ACCURACY + SPEED (500 ~ 1000 PTS)
+    // =========================================================================
+    function calcPoints(isCorrect, elapsedSec, limitSec) {
+      if (!isCorrect) return 0;
+      const ratio = Math.max(0, Math.min(1, 1 - elapsedSec / Math.max(1, limitSec)));
+      return 500 + Math.round(500 * ratio);
+    }
+
+    function recomputeCumulativeTotals() {
+      // Rebuild total scores cleanly from all recorded answers
+      const totals = {};
+      Object.keys(appState.players).forEach(pid => {
+        totals[pid] = { totalScore: 0, lastDelta: 0, lastCorrect: false };
+      });
+      Object.keys(appState.answers).forEach(qKey => {
+        const qAns = appState.answers[qKey] || {};
+        Object.keys(qAns).forEach(pid => {
+          if (!totals[pid]) totals[pid] = { totalScore: 0, lastDelta: 0, lastCorrect: false };
+          totals[pid].totalScore += Number(qAns[pid].points || 0);
+        });
+      });
+      const curAns = appState.answers[String(appState.qIndex)] || {};
+      Object.keys(totals).forEach(pid => {
+        if (curAns[pid]) {
+          totals[pid].lastDelta = Number(curAns[pid].points || 0);
+          totals[pid].lastCorrect = !!curAns[pid].correct;
+        }
+      });
+      return totals;
+    }
+
+    function getSortedLeaderboard() {
+      const totals = recomputeCumulativeTotals();
+      return Object.keys(appState.players).map(pid => ({
+        id: pid,
+        name: appState.players[pid].name,
+        totalScore: totals[pid]?.totalScore || 0,
+        lastDelta: totals[pid]?.lastDelta || 0,
+        lastCorrect: totals[pid]?.lastCorrect || false
+      })).sort((a, b) => b.totalScore - a.totalScore || b.lastDelta - a.lastDelta || a.name.localeCompare(b.name, 'zh-Hant'));
+    }
+
+    // =========================================================================
+    // 5. TEACHER PROJECTOR RENDERING
+    // =========================================================================
+    function renderTeacherView() {
+      const q = QUESTIONS[appState.qIndex];
+      const v = VIDEOS[q.videoIdx];
+
+      // Pills 1..12
+      const pills = document.getElementById('questionPills');
+      pills.innerHTML = '';
+      QUESTIONS.forEach((item, idx) => {
+        const btn = document.createElement('button');
+        const active = idx === appState.qIndex;
+        const hasAns = appState.answers[String(idx)] && Object.keys(appState.answers[String(idx)]).length > 0;
+        btn.className = `w-7 h-7 rounded-lg text-xs font-black transition border ${
+          active ? 'bg-amber-500 text-slate-950 border-amber-300 shadow' :
+          hasAns ? 'bg-emerald-900/50 text-emerald-200 border-emerald-500/40' :
+          'bg-slate-800/80 text-slate-400 border-slate-700 hover:bg-slate-700'
+        }`;
+        btn.textContent = idx + 1;
+        btn.title = `第 ${idx + 1} 題（影片 ${item.videoIdx + 1} ${item.type}）`;
+        btn.addEventListener('click', () => {
+          sfxClick();
+          goToQuestion(idx);
+        });
+        pills.appendChild(btn);
+      });
+
+      document.getElementById('roomCodeBadge').textContent = appState.roomCode;
+      document.getElementById('videoRoundTag').textContent = `影片 ${v.id} / 6`;
+      document.getElementById('videoHeaderStatus').textContent = appState.phase === 'reveal'
+        ? `揭曉：${v.flag} ${v.country}`
+        : '觀察畫面線索（尚未揭曉地點）';
+
+      // YouTube embed
+      const iframe = document.getElementById('youtubePlayer');
+      if (iframe.getAttribute('data-vid') !== v.videoId) {
+        iframe.src = `https://www.youtube.com/embed/${v.videoId}?rel=0&modestbranding=1`;
+        iframe.setAttribute('data-vid', v.videoId);
+      }
+      document.getElementById('youtubeLink').href = v.videoUrl;
+      document.getElementById('timestampHint').textContent = v.timestampHint;
+
+      // Spoiler mask
+      document.getElementById('spoilerMaskTop').classList.toggle('hidden', !appState.spoilerMask);
+      document.getElementById('spoilerMaskBottom').classList.toggle('hidden', !appState.spoilerMask);
+      document.getElementById('maskLabel').textContent = `遮罩：${appState.spoilerMask ? '開' : '關'}`;
+
+      // Clues
+      const clueOpenCount = appState.revealedClues[v.id] || 0;
+      const cluesWrap = document.getElementById('cluesContainer');
+      cluesWrap.innerHTML = '';
+      v.clues.forEach((c, i) => {
+        const isOpen = i < clueOpenCount || appState.phase === 'reveal';
+        const btn = document.createElement('button');
+        btn.className = `text-left p-2 rounded-xl border text-[11px] leading-snug transition ${
+          isOpen ? 'bg-slate-800/90 border-teal-400/50 text-slate-100' : 'bg-slate-900/80 border-slate-700 hover:border-amber-400/50 text-amber-300 font-bold text-center min-h-[48px]'
+        }`;
+        if (isOpen) btn.textContent = `線索 ${i + 1}：${c}`;
+        else {
+          btn.textContent = `🔓 線索 ${i + 1}`;
+          btn.addEventListener('click', () => {
+            sfxClick();
+            appState.revealedClues[v.id] = Math.max(appState.revealedClues[v.id] || 0, i + 1);
+            renderTeacherView();
+          });
+        }
+        cluesWrap.appendChild(btn);
+      });
+
+      // Question header & phase badge
+      document.getElementById('qNumberBadge').textContent = `第 ${appState.qIndex + 1} / ${QUESTIONS.length} 題`;
+      document.getElementById('qTypeBadge').textContent = q.type;
+      const phaseBadge = document.getElementById('phaseBadge');
+      const actLabel = document.getElementById('phaseActionLabel');
+
+      if (appState.phase === 'video') {
+        phaseBadge.textContent = '準備中（觀看影片）';
+        phaseBadge.className = 'px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-600 text-slate-300 text-xs font-bold';
+        actLabel.textContent = '開放學生平板搶答';
+      } else if (appState.phase === 'answering') {
+        phaseBadge.textContent = '🔥 搶答計時中！';
+        phaseBadge.className = 'px-2.5 py-0.5 rounded-full bg-rose-500/25 border border-rose-400 text-rose-200 text-xs font-black animate-pulse';
+        actLabel.textContent = '截止作答並揭曉解答';
+      } else {
+        phaseBadge.textContent = '✅ 已揭曉解答';
+        phaseBadge.className = 'px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400 text-emerald-200 text-xs font-bold';
+        actLabel.textContent = '顯示本題前五名 🏆';
+      }
+
+      document.getElementById('activeQuestionText').textContent = q.prompt;
+
+      // Options Grid + Distribution Bars on reveal
+      const curAns = appState.answers[String(appState.qIndex)] || {};
+      const counts = [0, 0, 0, 0];
+      Object.values(curAns).forEach(a => { if (a.pick >= 0 && a.pick <= 3) counts[a.pick]++; });
+      const totalAns = Object.keys(curAns).length;
+      const letters = ['A', 'B', 'C', 'D'];
+      const optWrap = document.getElementById('teacherOptionsGrid');
+      optWrap.innerHTML = '';
+
+      q.options.forEach((txt, i) => {
+        const isCorrect = i === q.answerIndex;
+        const pct = totalAns > 0 ? Math.round((counts[i] / totalAns) * 100) : 0;
+        const card = document.createElement('div');
+        card.className = `relative overflow-hidden rounded-xl border px-3.5 py-3 flex items-center justify-between gap-2 transition ${
+          appState.phase === 'reveal'
+            ? isCorrect
+              ? 'bg-emerald-950/70 border-emerald-400 text-emerald-50 ring-1 ring-emerald-400/60'
+              : 'bg-slate-900/60 border-slate-700/60 text-slate-400 opacity-70'
+            : 'bg-slate-900/80 border-slate-700 text-slate-100'
+        }`;
+        if (appState.phase === 'reveal' && totalAns > 0) {
+          const bar = document.createElement('div');
+          bar.className = `absolute inset-y-0 left-0 ${isCorrect ? 'bg-emerald-500/25' : 'bg-slate-600/20'} transition-all duration-500`;
+          bar.style.width = `${pct}%`;
+          card.appendChild(bar);
+        }
+        const label = document.createElement('span');
+        label.className = 'relative z-10 text-xs sm:text-sm font-bold leading-snug';
+        label.textContent = `${letters[i]}. ${txt}`;
+        card.appendChild(label);
+
+        if (appState.phase === 'reveal') {
+          const stat = document.createElement('span');
+          stat.className = `relative z-10 text-xs font-mono font-black shrink-0 ${isCorrect ? 'text-emerald-300' : 'text-slate-400'}`;
+          stat.textContent = `${isCorrect ? '✓ ' : ''}${counts[i]} 人 (${pct}%)`;
+          card.appendChild(stat);
+        }
+        optWrap.appendChild(card);
+      });
+
+      // Geo Explain card (shown on reveal)
+      const exp = document.getElementById('geoExplainCard');
+      if (appState.phase === 'reveal') {
+        exp.classList.remove('hidden');
+        document.getElementById('expCountry').textContent = v.country;
+        document.getElementById('expFlag').textContent = v.flag;
+        document.getElementById('expTz').textContent = v.timezone;
+        document.getElementById('expCoords').textContent = v.coords;
+        document.getElementById('expSeason').textContent = v.season;
+        document.getElementById('expBody').textContent = v.explanation;
+        document.getElementById('expTip').textContent = v.capTip;
+      } else {
+        exp.classList.add('hidden');
+      }
+
+      document.getElementById('prevQBtn').disabled = appState.qIndex === 0;
+      document.getElementById('nextQBtn').disabled = appState.qIndex === QUESTIONS.length - 1;
+      document.getElementById('timerDisplay').textContent = String(timerRemaining).padStart(2, '0');
+
+      renderTeacherSidebarAndCounters();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderTeacherSidebarAndCounters() {
+      const list = getSortedLeaderboard();
+      const curAns = appState.answers[String(appState.qIndex)] || {};
+      const answeredCount = Object.keys(curAns).length;
+
+      document.getElementById('totalPlayersCount').textContent = list.length;
+      document.getElementById('onlineCountTop').textContent = list.length;
+      document.getElementById('sidebarPlayerCount').textContent = `${list.length} 人`;
+      document.getElementById('answeredCount').textContent = answeredCount;
+
+      const wrap = document.getElementById('sidebarLeaderboard');
+      wrap.innerHTML = '';
+      if (list.length === 0) {
+        wrap.innerHTML = `<div class="text-center text-xs text-slate-400 py-8 leading-relaxed">尚無學生連線。<br>可按右上「加入 QR」讓學生掃碼，<br>或按「模擬搶答」直接測試！</div>`;
+        return;
+      }
+      list.forEach((p, idx) => {
+        const hasAns = !!curAns[p.id];
+        const medal = idx === 0 && p.totalScore > 0 ? '🥇' : idx === 1 && p.totalScore > 0 ? '🥈' : idx === 2 && p.totalScore > 0 ? '🥉' : `${idx + 1}`;
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-900/75 border border-slate-700/60';
+        row.innerHTML = `
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-5 text-center text-xs font-black text-amber-300 shrink-0">${medal}</span>
+            <span class="text-xs font-bold text-slate-100 truncate">${escapeHtml(p.name)}</span>
+            ${hasAns && appState.phase === 'answering' ? '<span class="w-2 h-2 rounded-full bg-teal-400 shrink-0" title="已作答"></span>' : ''}
+          </div>
+          <div class="text-right shrink-0">
+            <span class="text-xs font-black text-amber-300 tabular-nums">${p.totalScore.toLocaleString()}</span>
+            ${appState.phase === 'reveal' && p.lastDelta > 0 ? `<span class="ml-1 text-[10px] font-bold text-emerald-300">+${p.lastDelta}</span>` : ''}
+          </div>
+        `;
+        wrap.appendChild(row);
+      });
+    }
+
+    function stopTimer() {
+      if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+      document.getElementById('timerBox').classList.remove('timer-pulse', 'border-red-500');
+    }
+
+    function startAnsweringPhase() {
+      appState.phase = 'answering';
+      appState.questionStartTs = Date.now();
+      timerRemaining = appState.timerPreset;
+      sfxStart();
+      pushGameState();
+
+      stopTimer();
+      timerInterval = setInterval(() => {
+        timerRemaining--;
+        document.getElementById('timerDisplay').textContent = String(Math.max(0, timerRemaining)).padStart(2, '0');
+        if (timerRemaining <= 5 && timerRemaining > 0) {
+          sfxTick();
+          document.getElementById('timerBox').classList.add('timer-pulse', 'border-red-500');
+        }
+        if (timerRemaining <= 0) {
+          stopTimer();
+          sfxTimeUp();
+          revealCurrentQuestion();
+        }
+      }, 1000);
+      renderTeacherView();
+    }
+
+    function revealCurrentQuestion() {
+      stopTimer();
+      appState.phase = 'reveal';
+      sfxReveal();
+      if (typeof confetti === 'function') confetti({ particleCount: 65, spread: 70, origin: { y: 0.65 } });
+      pushGameState();
+      renderTeacherView();
+    }
+
+    function showTop5Overlay() {
+      const list = getSortedLeaderboard().slice(0, 5);
+      const isFinal = appState.qIndex === QUESTIONS.length - 1;
+      document.getElementById('top5Subtitle').textContent = isFinal
+        ? '全數 12 題完成・最終榮耀總決賽'
+        : `第 ${appState.qIndex + 1} 題完成・累積積分前五名`;
+
+      const wrap = document.getElementById('top5Rows');
+      wrap.innerHTML = '';
+      if (list.length === 0) {
+        wrap.innerHTML = `<div class="text-center text-sm text-slate-400 py-8">目前尚無作答積分資料</div>`;
+      } else {
+        const medals = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣'];
+        const barColors = [
+          'from-amber-400/35 to-amber-600/10 border-amber-400/60',
+          'from-slate-300/25 to-slate-500/10 border-slate-300/50',
+          'from-orange-400/25 to-orange-700/10 border-orange-400/50',
+          'from-teal-500/20 to-slate-800/40 border-teal-500/35',
+          'from-sky-500/20 to-slate-800/40 border-sky-500/35'
+        ];
+        const maxScore = Math.max(1, list[0].totalScore);
+        list.forEach((p, idx) => {
+          const widthPct = Math.round((p.totalScore / maxScore) * 100);
+          const row = document.createElement('div');
+          row.className = `relative overflow-hidden flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border bg-gradient-to-r ${barColors[idx] || barColors[4]}`;
+          row.innerHTML = `
+            <div class="absolute inset-y-0 left-0 bg-white/5" style="width:${widthPct}%"></div>
+            <div class="relative z-10 flex items-center gap-3 min-w-0">
+              <span class="text-2xl shrink-0">${medals[idx]}</span>
+              <span class="text-base sm:text-lg font-black text-white truncate">${escapeHtml(p.name)}</span>
+            </div>
+            <div class="relative z-10 text-right shrink-0 flex items-baseline gap-2">
+              ${p.lastDelta > 0 ? `<span class="text-xs font-bold text-emerald-300 bg-emerald-950/70 px-2 py-0.5 rounded-full border border-emerald-500/40">+${p.lastDelta}</span>` : ''}
+              <span class="text-xl sm:text-2xl font-black text-amber-300 tabular-nums">${p.totalScore.toLocaleString()}</span>
+            </div>
+          `;
+          wrap.appendChild(row);
+        });
+      }
+
+      document.getElementById('top5NextQBtn').classList.toggle('hidden', isFinal);
+      document.getElementById('top5Overlay').classList.remove('hidden');
+      if (isFinal && typeof confetti === 'function') {
+        confetti({ particleCount: 120, spread: 90, origin: { y: 0.5 } });
+      }
+      sfxReveal();
+    }
+
+    function goToQuestion(idx) {
+      stopTimer();
+      appState.qIndex = Math.max(0, Math.min(QUESTIONS.length - 1, idx));
+      appState.phase = 'video';
+      timerRemaining = appState.timerPreset;
+      document.getElementById('top5Overlay').classList.add('hidden');
+      pushGameState();
+      renderTeacherView();
+    }
+
+    function simulateClassroomBuzz() {
+      const sampleNames = [
+        '01 王小明', '02 陳小華', '03 林小美', '04 張大衛', '05 李佳怡', '06 黃柏翰',
+        '07 吳佩君', '08 劉建宏', '09 蔡雨晴', '10 楊子軒', '11 許雅婷', '12 鄭宇辰'
+      ];
+      sampleNames.forEach((name, idx) => {
+        const pid = 'sim_' + (idx + 1);
+        if (!appState.players[pid]) appState.players[pid] = { name };
+      });
+      if (appState.phase === 'video') {
+        appState.phase = 'answering';
+        appState.questionStartTs = Date.now();
+      }
+      const qKey = String(appState.qIndex);
+      if (!appState.answers[qKey]) appState.answers[qKey] = {};
+      const q = QUESTIONS[appState.qIndex];
+
+      sampleNames.forEach((_, idx) => {
+        const pid = 'sim_' + (idx + 1);
+        const isCorrect = Math.random() < 0.72;
+        const pick = isCorrect ? q.answerIndex : (q.answerIndex + 1 + Math.floor(Math.random() * 3)) % 4;
+        const elapsedSec = 1.8 + Math.random() * (appState.timerPreset * 0.75);
+        const points = calcPoints(isCorrect, elapsedSec, appState.timerPreset);
+        appState.answers[qKey][pid] = { pick, correct: isCorrect, points, elapsedMs: Math.round(elapsedSec * 1000) };
+      });
+      showToast('已模擬 12 位學生即時搶答完畢！', 'success');
+      renderTeacherView();
+    }
+
+    // =========================================================================
+    // 6. STUDENT TABLET VIEW RENDERING
+    // =========================================================================
+    function renderStudentView() {
+      document.getElementById('stJoinRoomLabel').textContent = appState.roomCode;
+      document.getElementById('stConnNote').textContent = isLive
+        ? '已連線至即時課堂伺服器，輸入座號即可開始！'
+        : '目前為本機預覽模式（老師尚未填入 Firebase 設定）';
+
+      const joinCard = document.getElementById('stJoinCard');
+      const playCard = document.getElementById('stPlayCard');
+
+      if (!stLocal.playerId) {
+        joinCard.classList.remove('hidden');
+        playCard.classList.add('hidden');
+        return;
+      }
+
+      joinCard.classList.add('hidden');
+      playCard.classList.remove('hidden');
+
+      const lb = getSortedLeaderboard();
+      const myIdx = lb.findIndex(p => p.id === stLocal.playerId);
+      const myScore = myIdx >= 0 ? lb[myIdx].totalScore : 0;
+
+      document.getElementById('stPlayerBadge').textContent = `${stLocal.name}（目前第 ${myIdx >= 0 ? myIdx + 1 : '-'} 名）`;
+      document.getElementById('stRoundHeader').textContent = `第 ${appState.qIndex + 1} / ${QUESTIONS.length} 題`;
+      document.getElementById('stTotalScore').textContent = myScore.toLocaleString();
+
+      const waitingPane = document.getElementById('stWaitingPane');
+      const answerPane = document.getElementById('stAnswerPane');
+      const submittedPane = document.getElementById('stSubmittedPane');
+      const fbPane = document.getElementById('stFeedbackPane');
+
+      const myAns = appState.answers[String(appState.qIndex)]?.[stLocal.playerId];
+
+      waitingPane.classList.add('hidden');
+      answerPane.classList.add('hidden');
+      submittedPane.classList.add('hidden');
+      fbPane.classList.add('hidden');
+
+      if (appState.phase === 'video') {
+        waitingPane.classList.remove('hidden');
+      } else if (appState.phase === 'answering') {
+        if (myAns) {
+          submittedPane.classList.remove('hidden');
+          document.getElementById('stSubmittedDetail').textContent = `你的作答時間：${(myAns.elapsedMs / 1000).toFixed(1)} 秒`;
+        } else {
+          answerPane.classList.remove('hidden');
+          const q = QUESTIONS[appState.qIndex];
+          document.getElementById('stQuestionText').textContent = q.prompt;
+          const wrap = document.getElementById('stOptionsGrid');
+          wrap.innerHTML = '';
+          const letters = ['A', 'B', 'C', 'D'];
+          q.options.forEach((txt, i) => {
+            const btn = document.createElement('button');
+            btn.className = `opt-tile-${i} text-white font-black text-sm sm:text-base py-4 px-4 rounded-2xl shadow-lg text-left active:scale-95 transition flex items-center gap-3`;
+            btn.innerHTML = `<span class="w-8 h-8 rounded-xl bg-black/25 flex items-center justify-center shrink-0">${letters[i]}</span><span>${escapeHtml(txt)}</span>`;
+            btn.addEventListener('click', () => submitStudentAnswer(i));
+            wrap.appendChild(btn);
+          });
+        }
+      } else if (appState.phase === 'reveal') {
+        fbPane.classList.remove('hidden');
+        if (myAns && myAns.correct) {
+          fbPane.className = 'py-6 text-center space-y-2 rounded-2xl border p-4 bg-emerald-950/60 border-emerald-400 text-emerald-100';
+          document.getElementById('stFbEmoji').textContent = '🎉';
+          document.getElementById('stFbTitle').textContent = '答對了！太神啦！';
+          document.getElementById('stFbPoints').textContent = `+${myAns.points} 分（用時 ${(myAns.elapsedMs / 1000).toFixed(1)} 秒）`;
+        } else {
+          fbPane.className = 'py-6 text-center space-y-2 rounded-2xl border p-4 bg-rose-950/50 border-rose-400/70 text-rose-100';
+          document.getElementById('stFbEmoji').textContent = '💪';
+          document.getElementById('stFbTitle').textContent = myAns ? '差一點點！' : '這題未作答';
+          document.getElementById('stFbPoints').textContent = '+0 分';
+        }
+        document.getElementById('stFbRank').textContent = `目前總分 ${myScore.toLocaleString()} 分，暫居全班第 ${myIdx >= 0 ? myIdx + 1 : '-'} 名`;
+      }
+    }
+
+    function submitStudentAnswer(pickIdx) {
+      const q = QUESTIONS[appState.qIndex];
+      const elapsedMs = Math.max(200, Date.now() - (appState.questionStartTs || Date.now()));
+      const elapsedSec = elapsedMs / 1000;
+      const isCorrect = pickIdx === q.answerIndex;
+      const points = calcPoints(isCorrect, elapsedSec, appState.timerPreset);
+      const ansObj = { pick: pickIdx, correct: isCorrect, points, elapsedMs };
+
+      sfxClick();
+      if (!appState.answers[String(appState.qIndex)]) appState.answers[String(appState.qIndex)] = {};
+      appState.answers[String(appState.qIndex)][stLocal.playerId] = ansObj;
+
+      if (isLive && fbRoomRef) {
+        fbRoomRef.child(`answers/${appState.qIndex}/${stLocal.playerId}`).set(ansObj).catch(() => {});
+      }
+      renderStudentView();
+    }
+
+    // =========================================================================
+    // 7. QR CODE & MODALS
+    // =========================================================================
+    function renderQrModal() {
+      document.getElementById('qrRoomCodeDisplay').textContent = appState.roomCode;
+      let base = appState.qrBaseUrl.trim();
+      if (!base && window.location.protocol.startsWith('http')) {
+        base = window.location.href.split('?')[0];
+      }
+      document.getElementById('qrBaseUrlInput').value = base;
+
+      const img = document.getElementById('qrImg');
+      const tip = document.getElementById('qrLocalTip');
+      const cap = document.getElementById('qrUrlCaption');
+
+      if (base) {
+        const joinUrl = `${base}${base.includes('?') ? '&' : '?'}mode=student&room=${encodeURIComponent(appState.roomCode)}`;
+        img.src = `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${encodeURIComponent(joinUrl)}`;
+        img.classList.remove('hidden');
+        tip.classList.add('hidden');
+        cap.textContent = joinUrl;
+      } else {
+        img.classList.add('hidden');
+        tip.classList.remove('hidden');
+        cap.textContent = '';
+      }
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    function switchMode(target) {
+      appState.mode = target;
+      const isStu = target === 'student';
+      document.getElementById('teacherView').classList.toggle('hidden', isStu);
+      document.getElementById('studentView').classList.toggle('hidden', !isStu);
+      document.getElementById('modeToggleText').textContent = isStu ? '回投影機端' : '預覽學生端';
+      if (isStu) renderStudentView();
+      else renderTeacherView();
+    }
+
+    // =========================================================================
+    // 8. EVENT BINDINGS
+    // =========================================================================
+    function bindEvents() {
+      document.getElementById('modeToggleBtn').addEventListener('click', () => {
+        sfxClick();
+        switchMode(appState.mode === 'teacher' ? 'student' : 'teacher');
+      });
+
+      document.getElementById('fullscreenBtn').addEventListener('click', () => {
+        if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+        else document.exitFullscreen?.().catch(() => {});
+      });
+
+      document.getElementById('muteBtn').addEventListener('click', () => {
+        appState.muted = !appState.muted;
+        saveLocal();
+        document.getElementById('muteIcon').setAttribute('data-lucide', appState.muted ? 'volume-x' : 'volume-2');
+        if (window.lucide) lucide.createIcons();
+      });
+
+      document.getElementById('toggleSidebarBtn').addEventListener('click', () => {
+        appState.sidebarOpen = !appState.sidebarOpen;
+        document.getElementById('sidebar').classList.toggle('hidden', !appState.sidebarOpen);
+      });
+
+      document.getElementById('toggleMaskBtn').addEventListener('click', () => {
+        appState.spoilerMask = !appState.spoilerMask;
+        renderTeacherView();
+      });
+
+      document.getElementById('phaseActionBtn').addEventListener('click', () => {
+        if (appState.phase === 'video') startAnsweringPhase();
+        else if (appState.phase === 'answering') revealCurrentQuestion();
+        else showTop5Overlay();
+      });
+
+      document.getElementById('simulateBuzzBtn').addEventListener('click', simulateClassroomBuzz);
+      document.getElementById('showTop5Btn').addEventListener('click', showTop5Overlay);
+      document.getElementById('closeTop5Btn').addEventListener('click', () => document.getElementById('top5Overlay').classList.add('hidden'));
+      document.getElementById('top5NextQBtn').addEventListener('click', () => goToQuestion(appState.qIndex + 1));
+
+      document.getElementById('prevQBtn').addEventListener('click', () => goToQuestion(appState.qIndex - 1));
+      document.getElementById('nextQBtn').addEventListener('click', () => goToQuestion(appState.qIndex + 1));
+
+      // Export CSV
+      document.getElementById('exportCsvBtn').addEventListener('click', () => {
+        const list = getSortedLeaderboard();
+        const csv = '\uFEFF名次,座號姓名,累積總分\n' + list.map((p, i) => `${i + 1},"${p.name.replace(/"/g, '""')}",${p.totalScore}`).join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = `全球新年地理大偵探_${appState.roomCode}_成績.csv`; a.click();
+        URL.revokeObjectURL(url);
+        showToast('已匯出成績 CSV！', 'success');
+      });
+
+      // Reset game
+      document.getElementById('resetGameBtn').addEventListener('click', () => {
+        stopTimer();
+        appState.qIndex = 0;
+        appState.phase = 'video';
+        appState.answers = {};
+        appState.players = {};
+        timerRemaining = appState.timerPreset;
+        if (isLive && fbRoomRef) {
+          fbRoomRef.child('answers').remove().catch(() => {});
+          fbRoomRef.child('players').remove().catch(() => {});
+          pushGameState();
+        }
+        renderTeacherView();
+        showToast('已清空本局資料，重新開始！', 'info');
+      });
+
+      // Modals
+      document.getElementById('openQrBtn').addEventListener('click', () => {
+        renderQrModal();
+        document.getElementById('qrModal').classList.remove('hidden');
+      });
+      document.getElementById('saveQrUrlBtn').addEventListener('click', () => {
+        appState.qrBaseUrl = document.getElementById('qrBaseUrlInput').value.trim();
+        saveLocal();
+        renderQrModal();
+        showToast('QR Code 已更新！', 'success');
+      });
+      document.getElementById('openFirebaseBtn').addEventListener('click', () => {
+        document.getElementById('fbRoomInput').value = appState.roomCode;
+        document.getElementById('fbTimerSelect').value = String(appState.timerPreset);
+        document.getElementById('fbConfigInput').value = appState.fbConfig ? JSON.stringify(appState.fbConfig, null, 2) : '';
+        document.getElementById('firebaseModal').classList.remove('hidden');
+      });
+      document.querySelectorAll('[data-close]').forEach(btn => {
+        btn.addEventListener('click', () => document.getElementById(btn.getAttribute('data-close')).classList.add('hidden'));
+      });
+
+      document.getElementById('fbConnectBtn').addEventListener('click', () => {
+        const room = document.getElementById('fbRoomInput').value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'NY2026';
+        appState.roomCode = room;
+        appState.timerPreset = Number(document.getElementById('fbTimerSelect').value) || 30;
+        timerRemaining = appState.timerPreset;
+        const rawCfg = document.getElementById('fbConfigInput').value.trim();
+        if (!rawCfg) {
+          saveLocal();
+          document.getElementById('firebaseModal').classList.add('hidden');
+          renderTeacherView();
+          return showToast('已更新房間與倒數設定', 'info');
+        }
+        try {
+          const parsed = JSON.parse(rawCfg);
+          appState.fbConfig = parsed;
+          saveLocal();
+          if (connectFirebase(parsed)) {
+            pushGameState();
+            showToast(`已連線至 Firebase 房間 ${room}！`, 'success');
+            document.getElementById('firebaseModal').classList.add('hidden');
+          }
+        } catch (e) {
+          showToast('JSON 格式不正確，請確認括號與雙引號', 'warning');
+        }
+      });
+
+      document.getElementById('fbClearBtn').addEventListener('click', () => {
+        appState.fbConfig = null;
+        isLive = false;
+        saveLocal();
+        updateConnBadge();
+        document.getElementById('firebaseModal').classList.add('hidden');
+        showToast('已切換回本機模擬模式', 'info');
+      });
+
+      // Student Join
+      document.getElementById('stJoinBtn').addEventListener('click', () => {
+        const name = document.getElementById('stNameInput').value.trim();
+        if (!name) return showToast('請先輸入座號與姓名！', 'warning');
+        stLocal.name = name;
+        stLocal.playerId = 'p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+        appState.players[stLocal.playerId] = { name };
+        if (isLive && fbRoomRef) {
+          fbRoomRef.child(`players/${stLocal.playerId}`).set({ name }).catch(() => {});
+        }
+        sfxClick();
+        renderStudentView();
+      });
+    }
+
+    // Boot
+    loadLocal();
+    bindEvents();
+    if (appState.fbConfig) connectFirebase(appState.fbConfig);
+    else updateConnBadge();
+    switchMode(appState.mode);
+    if (window.lucide) lucide.createIcons();
+  </script>
+</body>
+</html>
